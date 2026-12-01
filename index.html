@@ -1,1 +1,455 @@
-Quant Toolbox Ready
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quant Toolbox | 量化波幅與實盤體檢</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PapaParse for streaming large CSVs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <!-- Plotly.js for interactive charts -->
+  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- Top Navigation -->
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="bg-blue-600 text-white font-bold px-2 py-0.5 rounded text-sm">QT</span>
+        <h1 class="text-lg font-bold tracking-tight">Quant Toolbox <span class="text-xs font-normal text-slate-400">v1.0</span></h1>
+      </div>
+      <!-- Multi-Tab Switcher -->
+      <div class="flex bg-slate-800 p-1 rounded-lg text-sm">
+        <button id="tab-btn-wave" onclick="switchTab('wave')" class="px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium transition">
+          1. 市場波幅分析 (Wave Profiler)
+        </button>
+        <button id="tab-btn-audit" onclick="switchTab('audit')" class="px-3 py-1.5 rounded-md text-slate-300 hover:text-white transition">
+          2. 實盤月度體檢 (Phase 2)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+
+    <!-- ==================== TAB 1: WAVE PROFILER ==================== -->
+    <section id="tab-wave" class="space-y-6">
+
+      <!-- Control Panel -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">數據上載與參數設定 (Symbol-Agnostic)</h2>
+            <p class="text-xs text-slate-400">支援 TDS / MT4 / MT5 M1 報價 CSV（自動識別中英文欄位，串流運算防手機爆 RAM）</p>
+          </div>
+          <span id="status-badge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 self-start sm:self-auto">
+            等待上載 CSV...
+          </span>
+        </div>
+
+        <!-- File Input -->
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">選擇歷史報價 CSV 檔案 (建議 M1)</label>
+          <input type="file" id="csv-file" accept=".csv,.txt"
+            class="block w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer bg-slate-800 rounded-lg border border-slate-700" />
+        </div>
+
+        <!-- Parameters Grid -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">開倉時段開始</label>
+            <input type="time" id="start-time" value="08:30" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">開倉時段結束</label>
+            <input type="time" id="end-time" value="14:30" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">跨盤檢查時間</label>
+            <input type="time" id="carry-time" value="15:00" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">IS 結束日期 (切分 OOS)</label>
+            <input type="date" id="split-date" value="2025-08-31" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label class="block text-xs text-slate-400 mb-1">無回調重置比例 (%)</label>
+            <input type="number" id="retrace-pct" value="30" min="5" max="80" step="5" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+          </div>
+        </div>
+
+        <button id="run-btn" onclick="runAnalysis()"
+          class="w-full sm:w-auto px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg text-sm transition disabled:opacity-50">
+          開始量化分析 (Run Analysis)
+        </button>
+      </div>
+
+      <!-- Results Container (Hidden until computed) -->
+      <div id="results-area" class="hidden space-y-6">
+
+        <!-- Summary KPI Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="kpi-cards"></div>
+
+        <!-- IS vs OOS Comparison Table -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 overflow-x-auto">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <h3 class="text-base font-semibold text-white">IS (樣本內) vs OOS (樣本外) 量化分級表</h3>
+            <span id="ref-price-note" class="text-xs text-amber-400"></span>
+          </div>
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400 text-xs uppercase">
+                <th class="py-2.5 px-3">量化指標 (Metrics)</th>
+                <th class="py-2.5 px-3 text-blue-400">IS 樣本內 (%)</th>
+                <th class="py-2.5 px-3 text-blue-300">IS 換算價差</th>
+                <th class="py-2.5 px-3 text-rose-400">OOS 樣本外 (%)</th>
+                <th class="py-2.5 px-3 text-rose-300">OOS 換算價差</th>
+              </tr>
+            </thead>
+            <tbody id="stats-tbody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+
+        <!-- Plotly Chart -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <h3 class="text-base font-semibold text-white mb-2">時段波幅分佈對比 (IS vs OOS Session Range %)</h3>
+          <div id="wave-chart" class="w-full h-80 sm:h-96"></div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: LIVE/DEMO AUDIT (PLACEHOLDER) ==================== -->
+    <section id="tab-audit" class="hidden">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-8 text-center space-y-3">
+        <div class="inline-block px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 text-xs font-semibold">
+          Phase 2 開發中
+        </div>
+        <h2 class="text-xl font-bold text-white">實盤 / Demo 月度體檢模組 (Monthly Audit)</h2>
+        <p class="text-sm text-slate-400 max-w-lg mx-auto">
+          準備接駁 MT4/MT5 交易結單（HTML / CSV）：自動按月切分收益、馬丁組單合併 (Basket Grouping)、計算 Expected Payoff、Max DD%、PF、ER% 及 Swap 摩擦成本佔比。
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==================== UI TAB SWITCHER ====================
+    function switchTab(tab) {
+      document.getElementById('tab-wave').classList.toggle('hidden', tab !== 'wave');
+      document.getElementById('tab-audit').classList.toggle('hidden', tab !== 'audit');
+
+      const btnWave = document.getElementById('tab-btn-wave');
+      const btnAudit = document.getElementById('tab-btn-audit');
+      if (tab === 'wave') {
+        btnWave.className = 'px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium transition';
+        btnAudit.className = 'px-3 py-1.5 rounded-md text-slate-300 hover:text-white transition';
+      } else {
+        btnAudit.className = 'px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium transition';
+        btnWave.className = 'px-3 py-1.5 rounded-md text-slate-300 hover:text-white transition';
+      }
+    }
+
+    // ==================== QUANT MATH HELPERS ====================
+    function percentile(arr, p) {
+      if (!arr.length) return 0;
+      const sorted = [...arr].sort((a, b) => a - b);
+      const idx = (sorted.length - 1) * p;
+      const lo = Math.floor(idx);
+      const hi = Math.ceil(idx);
+      if (lo === hi) return sorted[lo];
+      return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+    }
+
+    function mean(arr) {
+      if (!arr.length) return 0;
+      return arr.reduce((a, b) => a + b, 0) / arr.length;
+    }
+
+    function formatPriceDiff(pct, refPrice) {
+      const diff = (pct / 100) * refPrice;
+      // Auto precision based on asset price scale (e.g. Forex ~1.0 vs Gold ~4000)
+      const decimals = refPrice < 20 ? 5 : (refPrice < 500 ? 3 : 2);
+      return diff.toFixed(decimals);
+    }
+
+    // ==================== CORE DAILY BAR ANALYZER ====================
+    function analyzeDay(dateStr, coreBars, bufBars, retraceRatio) {
+      if (coreBars.length < 15) return null; // Skip half-days / holidays
+
+      let sessHigh = -Infinity, sessLow = Infinity;
+      let peakIdx = 0, troughIdx = 0;
+
+      for (let i = 0; i < coreBars.length; i++) {
+        if (coreBars[i].h > sessHigh) { sessHigh = coreBars[i].h; peakIdx = i; }
+        if (coreBars[i].l < sessLow) { sessLow = coreBars[i].l; troughIdx = i; }
+      }
+
+      const sessOpen = coreBars[0].o;
+      const sessClose = coreBars[coreBars.length - 1].c;
+      const sessRangeAbs = sessHigh - sessLow;
+      if (sessOpen <= 0 || sessRangeAbs <= 0) return null;
+      const sessRangePct = (sessRangeAbs / sessOpen) * 100;
+
+      // Max Non-Retracement Excursion (within core session)
+      let upStart = coreBars[0].l, upPeak = coreBars[0].h, maxUp = 0;
+      let dnStart = coreBars[0].h, dnTrough = coreBars[0].l, maxDn = 0;
+
+      for (let i = 0; i < coreBars.length; i++) {
+        const { h, l } = coreBars[i];
+        // Upward leg
+        if (h > upPeak) upPeak = h;
+        if (l < upStart) { upStart = l; upPeak = h; }
+        else {
+          const leg = upPeak - upStart;
+          if (leg > maxUp) maxUp = leg;
+          if (leg > 0 && (upPeak - l) >= retraceRatio * leg) { upStart = l; upPeak = l; }
+        }
+        // Downward leg
+        if (l < dnTrough) dnTrough = l;
+        if (h > dnStart) { dnStart = h; dnTrough = l; }
+        else {
+          const leg = dnStart - dnTrough;
+          if (leg > maxDn) maxDn = leg;
+          if (leg > 0 && (h - dnTrough) >= retraceRatio * leg) { dnStart = h; dnTrough = h; }
+        }
+      }
+      const maxNonRetracePct = (Math.max(maxUp, maxDn) / sessOpen) * 100;
+
+      // Carryover Check (did price retrace >= retraceRatio of session range by carry-time?)
+      let retraced = false;
+      const combined = coreBars.concat(bufBars);
+      if (sessClose >= sessOpen) {
+        let minAfter = Infinity;
+        for (let i = peakIdx; i < combined.length; i++) {
+          if (combined[i].l < minAfter) minAfter = combined[i].l;
+        }
+        retraced = (sessHigh - minAfter) >= retraceRatio * sessRangeAbs;
+      } else {
+        let maxAfter = -Infinity;
+        for (let i = troughIdx; i < combined.length; i++) {
+          if (combined[i].h > maxAfter) maxAfter = combined[i].h;
+        }
+        retraced = (maxAfter - sessLow) >= retraceRatio * sessRangeAbs;
+      }
+
+      return {
+        date: dateStr,
+        sessRangePct,
+        maxNonRetracePct,
+        carryover: !retraced,
+        avgPrice: (sessHigh + sessLow) / 2,
+        lastClose: combined[combined.length - 1].c
+      };
+    }
+
+    // ==================== STREAMING CSV ENGINE ====================
+    function runAnalysis() {
+      const fileInput = document.getElementById('csv-file');
+      if (!fileInput.files.length) {
+        alert('請先選擇一個 CSV 檔案！');
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const startTime = document.getElementById('start-time').value; // "08:30"
+      const endTime = document.getElementById('end-time').value;     // "14:30"
+      const carryTime = document.getElementById('carry-time').value; // "15:00"
+      const splitDate = document.getElementById('split-date').value; // "2025-08-31"
+      const retraceRatio = parseFloat(document.getElementById('retrace-pct').value) / 100;
+
+      const statusBadge = document.getElementById('status-badge');
+      const runBtn = document.getElementById('run-btn');
+      statusBadge.textContent = '正在串流解析數據 (防爆 RAM 模式)...';
+      statusBadge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300';
+      runBtn.disabled = true;
+
+      let currentDay = null;
+      let coreBars = [];
+      let bufBars = [];
+      const dailyResults = [];
+      let totalRows = 0;
+      let latestPrice = 0;
+
+      // Column index auto-detection (handles TDS Chinese & MT4/MT5 English)
+      let colMap = { date: 0, time: 1, o: 2, h: 3, l: 4, c: 5 };
+      let isFirstRow = true;
+
+      Papa.parse(file, {
+        worker: true,
+        skipEmptyLines: true,
+        chunk: function(results) {
+          const rows = results.data;
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            if (row.length < 6) continue;
+
+            if (isFirstRow) {
+              isFirstRow = false;
+              // Detect if header row (non-numeric open price)
+              if (isNaN(parseFloat(row[2]))) continue;
+            }
+
+            totalRows++;
+            const rawDate = row[colMap.date].trim().replace(/\./g, '-').replace(/\//g, '-');
+            const rawTime = row[colMap.time].trim().substring(0, 5); // "HH:MM"
+            const c = parseFloat(row[colMap.c]);
+            if (!isNaN(c)) latestPrice = c;
+
+            // Flush previous day when date changes
+            if (currentDay !== null && rawDate !== currentDay) {
+              const res = analyzeDay(currentDay, coreBars, bufBars, retraceRatio);
+              if (res) dailyResults.push(res);
+              coreBars = [];
+              bufBars = [];
+            }
+            currentDay = rawDate;
+
+            // Only keep bars inside [startTime, carryTime] to save RAM
+            if (rawTime >= startTime && rawTime <= carryTime) {
+              const bar = {
+                o: parseFloat(row[colMap.o]),
+                h: parseFloat(row[colMap.h]),
+                l: parseFloat(row[colMap.l]),
+                c: c
+              };
+              if (rawTime < endTime) coreBars.push(bar);
+              else bufBars.push(bar);
+            }
+          }
+        },
+        complete: function() {
+          // Flush final day
+          if (currentDay !== null && coreBars.length > 0) {
+            const res = analyzeDay(currentDay, coreBars, bufBars, retraceRatio);
+            if (res) dailyResults.push(res);
+          }
+
+          runBtn.disabled = false;
+          if (!dailyResults.length) {
+            statusBadge.textContent = '錯誤：未能解析有效數據，請檢查 CSV 格式與時段';
+            statusBadge.className = 'text-xs px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300';
+            return;
+          }
+
+          statusBadge.textContent = `完成！共解析 ${totalRows.toLocaleString()} 行 (${dailyResults.length} 個交易日)`;
+          statusBadge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300';
+
+          renderDashboard(dailyResults, splitDate, latestPrice, startTime, endTime, carryTime);
+        },
+        error: function(err) {
+          runBtn.disabled = false;
+          statusBadge.textContent = '解析失敗: ' + err.message;
+          statusBadge.className = 'text-xs px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300';
+        }
+      });
+    }
+
+    // ==================== RENDER DASHBOARD ====================
+    function renderDashboard(daily, splitDate, latestPrice, startTime, endTime, carryTime) {
+      document.getElementById('results-area').classList.remove('hidden');
+
+      const isData = daily.filter(d => d.date <= splitDate);
+      const oosData = daily.filter(d => d.date > splitDate);
+
+      const calcStats = (arr) => {
+        const sr = arr.map(d => d.sessRangePct);
+        const mnr = arr.map(d => d.maxNonRetracePct);
+        const carry = arr.length ? (arr.filter(d => d.carryover).length / arr.length) * 100 : 0;
+        return {
+          n: arr.length,
+          avgPrice: mean(arr.map(d => d.avgPrice)),
+          srP50: percentile(sr, 0.50),
+          srP90: percentile(sr, 0.90),
+          srP95: percentile(sr, 0.95),
+          srP99: percentile(sr, 0.99),
+          srMax: sr.length ? Math.max(...sr) : 0,
+          mnrP50: percentile(mnr, 0.50),
+          mnrP90: percentile(mnr, 0.90),
+          mnrP99: percentile(mnr, 0.99),
+          mnrMax: mnr.length ? Math.max(...mnr) : 0,
+          carry
+        };
+      };
+
+      const sIS = calcStats(isData);
+      const sOOS = calcStats(oosData);
+
+      // KPI Cards
+      document.getElementById('kpi-cards').innerHTML = `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">有效交易日 (IS / OOS)</div>
+          <div class="text-xl font-bold text-white mt-1">${sIS.n} <span class="text-slate-500">/</span> ${sOOS.n}</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">最新參考收市價</div>
+          <div class="text-xl font-bold text-amber-400 mt-1">${latestPrice.toFixed(latestPrice < 20 ? 5 : 2)}</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">IS P50 (建議首注 TP)</div>
+          <div class="text-xl font-bold text-blue-400 mt-1">${sIS.srP50.toFixed(2)}%</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <div class="text-xs text-slate-400">${carryTime} 跨盤遺留率 (IS/OOS)</div>
+          <div class="text-xl font-bold text-rose-400 mt-1">${sIS.carry.toFixed(1)}% <span class="text-slate-500">/</span> ${sOOS.carry.toFixed(1)}%</div>
+        </div>
+      `;
+
+      document.getElementById('ref-price-note').textContent = `※ 換算價差按最新價 ${latestPrice.toFixed(latestPrice < 20 ? 5 : 2)} 計算`;
+
+      // Table Rows
+      const rows = [
+        { label: 'Session Range — P50 (Normal Wave)', is: sIS.srP50, oos: sOOS.srP50, bold: true },
+        { label: 'Session Range — P90 (Medium Wave)', is: sIS.srP90, oos: sOOS.srP90, bold: true },
+        { label: 'Session Range — P95', is: sIS.srP95, oos: sOOS.srP95 },
+        { label: 'Session Range — P99 (Crazy Wave)', is: sIS.srP99, oos: sOOS.srP99, bold: true },
+        { label: 'Session Range — Max (極端黑天鵝)', is: sIS.srMax, oos: sOOS.srMax },
+        { label: '最大無回調單邊距離 — P50', is: sIS.mnrP50, oos: sOOS.mnrP50 },
+        { label: '最大無回調單邊距離 — P90', is: sIS.mnrP90, oos: sOOS.mnrP90 },
+        { label: '最大無回調單邊距離 — P99 (保命線)', is: sIS.mnrP99, oos: sOOS.mnrP99, bold: true },
+        { label: '最大無回調單邊距離 — Max', is: sIS.mnrMax, oos: sOOS.mnrMax },
+      ];
+
+      document.getElementById('stats-tbody').innerHTML = rows.map(r => `
+        <tr class="hover:bg-slate-800/50 ${r.bold ? 'font-semibold bg-slate-800/20' : ''}">
+          <td class="py-2.5 px-3 text-slate-200">${r.label}</td>
+          <td class="py-2.5 px-3 text-blue-400">${r.is.toFixed(3)}%</td>
+          <td class="py-2.5 px-3 text-blue-300">${formatPriceDiff(r.is, latestPrice)}</td>
+          <td class="py-2.5 px-3 text-rose-400">${r.oos.toFixed(3)}%</td>
+          <td class="py-2.5 px-3 text-rose-300">${formatPriceDiff(r.oos, latestPrice)}</td>
+        </tr>
+      `).join('');
+
+      // Plotly Histogram
+      const traceIS = {
+        x: isData.map(d => d.sessRangePct),
+        type: 'histogram',
+        name: `IS (<= ${splitDate})`,
+        opacity: 0.65,
+        marker: { color: '#3b82f6' }
+      };
+      const traceOOS = {
+        x: oosData.map(d => d.sessRangePct),
+        type: 'histogram',
+        name: `OOS (> ${splitDate})`,
+        opacity: 0.65,
+        marker: { color: '#f43f5e' }
+      };
+
+      Plotly.newPlot('wave-chart', [traceIS, traceOOS], {
+        barmode: 'overlay',
+        paper_bgcolor: 'rgba(0,0,0,0)',
+        plot_bgcolor: 'rgba(0,0,0,0)',
+        font: { color: '#cbd5e1', size: 12 },
+        margin: { t: 20, r: 20, b: 45, l: 45 },
+        xaxis: { title: `Session Range % (${startTime}–${endTime})`, gridcolor: '#1e293b' },
+        yaxis: { title: 'Trading Days', gridcolor: '#1e293b' },
+        legend: { orientation: 'h', y: 1.12 }
+      }, { responsive: true });
+    }
+  </script>
+</body>
+</html>
