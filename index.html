@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quant Toolbox v2.1 | 量化波幅、月度季節性與馬丁壓測</title>
+  <title>Quant Toolbox v2.2 | 量化波幅、加權均價 TP 與馬丁壓測</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
@@ -15,7 +15,7 @@
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div class="flex items-center gap-2">
         <span class="bg-blue-600 text-white font-bold px-2 py-0.5 rounded text-sm">QT</span>
-        <h1 class="text-lg font-bold tracking-tight">Quant Toolbox 量化工具箱 <span class="text-xs font-normal text-emerald-400">v2.1</span></h1>
+        <h1 class="text-lg font-bold tracking-tight">Quant Toolbox 量化工具箱 <span class="text-xs font-normal text-emerald-400">v2.2</span></h1>
       </div>
       <div class="flex bg-slate-800 p-1 rounded-lg text-xs sm:text-sm">
         <button id="tab-btn-wave" onclick="switchTab('wave')" class="px-3 py-1.5 rounded-md bg-blue-600 text-white font-medium transition">
@@ -30,7 +30,7 @@
 
   <main class="max-w-6xl mx-auto px-4 py-6">
 
-    <!-- ==================== TAB 1: WAVE PROFILER + MONTHLY ER + MARTINGALE SIM ==================== -->
+    <!-- ==================== TAB 1: WAVE PROFILER + VWAP TP + MARTINGALE SIM ==================== -->
     <section id="tab-wave" class="space-y-6">
 
       <!-- Step 1: Data Upload & Session Settings -->
@@ -106,7 +106,7 @@
           </table>
         </div>
 
-        <!-- NEW: Monthly Volatility & Efficiency Ratio (ER) Dual Chart -->
+        <!-- Monthly Volatility & Efficiency Ratio (ER) Dual Chart -->
         <div class="bg-slate-900 border border-amber-900/50 rounded-xl p-5 space-y-3">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
@@ -125,60 +125,99 @@
           <div id="wave-chart" class="w-full h-72 sm:h-80"></div>
         </div>
 
-        <!-- ==================== STEP 2: MARTINGALE SIMULATOR & STRESS TEST ==================== -->
+        <!-- ==================== STEP 2: MARTINGALE SIMULATOR & VWAP TP ==================== -->
         <div class="bg-slate-900 border border-blue-900/60 rounded-xl p-5 space-y-5">
           <div class="border-b border-slate-800 pb-3">
-            <h2 class="text-base font-semibold text-white">Step 2：逆勢馬丁模擬與壓力測試 (Martingale Grid &amp; Stress Test)</h2>
+            <h2 class="text-base font-semibold text-white">Step 2：逆勢馬丁模擬、加權均價 TP 與壓力測試 (VWAP TP &amp; Stress Test)</h2>
             <p class="text-xs text-slate-400 mt-1">
-              邏輯 (Logic)：偏離首層間距逆勢開首注，按倍數加倉；均價回調達 TP% 止盈，觸及尾層 + SL 緩衝即硬止損，到達跨盤時間強制平倉。
+              輸入 Pip Step 與 TP's Pip Step 後，系統自動按參考價換算為 <strong>Pip Step %</strong> 與 <strong>TP%</strong>；每層加倉均會更新<strong>手數加權平均價 (Weighted Avg Price)</strong>，TP 以加權均價為基準計算。
             </p>
           </div>
 
-          <!-- Martingale Parameters -->
+          <!-- Account & Pip Unit Settings -->
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label class="block text-xs text-slate-400 mb-1">初始本金 (Init Balance 1:1)</label>
-              <input type="number" id="sim-balance" value="10000" step="1000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <input type="number" id="sim-balance" value="10000" step="1000" oninput="syncPipToPct()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
             </div>
             <div>
               <label class="block text-xs text-slate-400 mb-1">首注手數 (Base Lot)</label>
-              <input type="number" id="sim-lot" value="0.10" step="0.01" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <input type="number" id="sim-lot" value="0.10" step="0.01" oninput="syncPipToPct()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">1 Pip 價差單位 (Pip Size)</label>
+              <select id="sim-pip-size" onchange="syncPipToPct()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+                <option value="0.10" selected>0.10 (XAU 10 pips = $1)</option>
+                <option value="0.01">0.01 (XAU 100 pips = $1 / JPY)</option>
+                <option value="1.00">1.00 ($1 = 1 pip)</option>
+                <option value="0.0001">0.0001 (Standard FX 4-dec)</option>
+              </select>
             </div>
             <div>
               <label class="block text-xs text-slate-400 mb-1">合約乘數 (Contract Size)</label>
               <input type="number" id="sim-contract" value="100" step="10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
             </div>
+          </div>
+
+          <!-- Pip Step & TP Pip Step Inputs + Live % Conversion Display -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <!-- Pip Step Input -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-semibold text-blue-300">首層間距 Pip Step (Pips)</label>
+                <span id="calc-step-pct" class="text-xs px-2 py-0.5 rounded bg-blue-950 text-blue-300 font-mono">Pip Step %: --</span>
+              </div>
+              <input type="number" id="sim-step-pips" value="50" min="1" step="5" oninput="syncPipToPct()"
+                class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">間距遞增 (Step Mult)</label>
+                  <input type="number" id="sim-step-mult" value="1.15" step="0.05" oninput="syncPipToPct()"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">手數倍數 (Lot Mult)</label>
+                  <input type="number" id="sim-mult" value="1.5" step="0.1" oninput="syncPipToPct()"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                </div>
+              </div>
+            </div>
+
+            <!-- TP's Pip Step Input -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-semibold text-emerald-300">加權均價止盈 TP's Pip Step (Pips)</label>
+                <span id="calc-tp-pct" class="text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 font-mono">TP%: --</span>
+              </div>
+              <input type="number" id="sim-tp-pips" value="60" min="1" step="5" oninput="syncPipToPct()"
+                class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">最大層數 (Max Layers)</label>
+                  <input type="number" id="sim-layers" value="6" min="1" max="15" oninput="syncPipToPct()"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">尾層止損緩衝 (SL Pips)</label>
+                  <input type="number" id="sim-sl-pips" value="80" min="0" step="10" oninput="syncPipToPct()"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Friction & Normal Wave Alignment Check -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div>
-              <label class="block text-xs text-slate-400 mb-1">摩擦成本 (Spread + Slip)</label>
-              <input type="number" id="sim-spread" value="0.30" step="0.05" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+              <label class="block text-xs text-slate-400 mb-1">摩擦成本 (Spread + Slip Pips)</label>
+              <input type="number" id="sim-spread-pips" value="3" step="0.5" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
+            </div>
+            <div id="normal-wave-advice" class="bg-slate-800/70 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-300">
+              Normal Wave (P50) 覆蓋評估：載入數據後自動對比
             </div>
             <div>
-              <label class="block text-xs text-slate-400 mb-1">馬丁倍數 (Lot Multiplier)</label>
-              <input type="number" id="sim-mult" value="1.5" step="0.1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">最大層數 (Max Layers)</label>
-              <input type="number" id="sim-layers" value="6" min="1" max="15" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">首層間距 (Pip Step %)</label>
-              <input type="number" id="sim-step" value="0.15" step="0.01" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">間距遞增 (Step Multiplier)</label>
-              <input type="number" id="sim-step-mult" value="1.15" step="0.05" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">整體止盈 (TP % from Avg)</label>
-              <input type="number" id="sim-tp" value="0.20" step="0.01" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">尾層止損緩衝 (SL Buffer %)</label>
-              <input type="number" id="sim-sl-buf" value="0.25" step="0.05" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white" />
-            </div>
-            <div class="col-span-2 flex items-end">
               <button onclick="runMartingaleSim()"
-                class="w-full px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg text-sm transition">
+                class="w-full px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg text-sm transition">
                 即時執行馬丁模擬與 BT 驗收 (Run Stress Test)
               </button>
             </div>
@@ -201,17 +240,18 @@
               </table>
             </div>
 
+            <!-- Grid Structure & Weighted Average TP Table -->
             <div class="overflow-x-auto">
-              <h3 class="text-sm font-semibold text-white mb-2">網格結構與硬止損底線預覽 (Grid Structure &amp; Hard SL Preview)</h3>
+              <h3 class="text-sm font-semibold text-white mb-2">網格結構、手數加權平均價與止盈距離預覽 (VWAP &amp; TP Distance Preview)</h3>
               <table class="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr class="border-b border-slate-700 text-slate-400 uppercase">
                     <th class="py-2 px-2">層數 (Layer)</th>
                     <th class="py-2 px-2">本層手數 (Lot)</th>
                     <th class="py-2 px-2">累計手數 (Cum Lot)</th>
-                    <th class="py-2 px-2">本層間距 (Step %)</th>
-                    <th class="py-2 px-2">累計覆蓋 (Cum %)</th>
-                    <th class="py-2 px-2">累計價差 (Price Diff)</th>
+                    <th class="py-2 px-2">本層間距 (Step Pips / %)</th>
+                    <th class="py-2 px-2">加權均價偏離 (VWAP Offset %)</th>
+                    <th class="py-2 px-2">由最深層反彈至 TP (%)</th>
                   </tr>
                 </thead>
                 <tbody id="grid-tbody" class="divide-y divide-slate-800"></tbody>
@@ -245,7 +285,7 @@
 
   <script>
     window.cachedDays = [];
-    window.cachedFullDays = []; // Full-day OHLC for accurate Monthly Seasonality & Monthly ER
+    window.cachedFullDays = [];
     window.cachedStats = { is: null, oos: null, latestPrice: 0, splitDate: '' };
 
     function switchTab(tab) {
@@ -282,15 +322,46 @@
       return `<span class="font-semibold mr-2">${valStr}</span><span class="text-[10px] px-1.5 py-0.5 rounded border ${cls}">${icon}</span>`;
     }
 
+    // Convert Pip input to % using latestPrice (or fallback reference price 3500 if no CSV loaded yet)
+    function getConvertedParams() {
+      const refPrice = window.cachedStats.latestPrice > 0 ? window.cachedStats.latestPrice : 3500;
+      const pipSize = parseFloat(document.getElementById('sim-pip-size').value);
+      const stepPips = parseFloat(document.getElementById('sim-step-pips').value) || 0;
+      const tpPips = parseFloat(document.getElementById('sim-tp-pips').value) || 0;
+      const slPips = parseFloat(document.getElementById('sim-sl-pips').value) || 0;
+      const spreadPips = parseFloat(document.getElementById('sim-spread-pips').value) || 0;
+
+      const stepPct = ((stepPips * pipSize) / refPrice) * 100;
+      const tpPct = ((tpPips * pipSize) / refPrice) * 100;
+      const slBufPct = ((slPips * pipSize) / refPrice) * 100;
+      const spreadPrice = spreadPips * pipSize;
+
+      return { refPrice, pipSize, stepPips, tpPips, slPips, spreadPips, stepPct, tpPct, slBufPct, spreadPrice };
+    }
+
+    function syncPipToPct() {
+      const p = getConvertedParams();
+      const srcTag = window.cachedStats.latestPrice > 0 ? `@${p.refPrice.toFixed(2)}` : '(預設參考價3500)';
+      document.getElementById('calc-step-pct').textContent = `Pip Step %: ${p.stepPct.toFixed(3)}% ${srcTag}`;
+      document.getElementById('calc-tp-pct').textContent = `TP%: ${p.tpPct.toFixed(3)}% ${srcTag}`;
+
+      const adviceEl = document.getElementById('normal-wave-advice');
+      if (window.cachedStats.is) {
+        const p50IS = window.cachedStats.is.srP50;
+        const p50OOS = window.cachedStats.oos.srP50;
+        const ratioIS = p50IS > 0 ? (p.tpPct / p50IS) * 100 : 0;
+        const ratioOOS = p50OOS > 0 ? (p.tpPct / p50OOS) * 100 : 0;
+        adviceEl.innerHTML = `TP% 佔 Normal Wave (P50)：IS <b>${ratioIS.toFixed(0)}%</b> (${p50IS.toFixed(2)}%) / OOS <b>${ratioOOS.toFixed(0)}%</b> (${p50OOS.toFixed(2)}%)`;
+      }
+    }
+
     // ==================== STEP 1: WAVE PROFILER ====================
     function analyzeDay(dateStr, coreBars, bufBars, retraceRatio) {
       if (coreBars.length < 15) return null;
       let sessHigh = -Infinity, sessLow = Infinity, peakIdx = 0, troughIdx = 0;
-      let sumAbsMove = 0;
       for (let i = 0; i < coreBars.length; i++) {
         if (coreBars[i].h > sessHigh) { sessHigh = coreBars[i].h; peakIdx = i; }
         if (coreBars[i].l < sessLow) { sessLow = coreBars[i].l; troughIdx = i; }
-        if (i > 0) sumAbsMove += Math.abs(coreBars[i].c - coreBars[i - 1].c);
       }
       const sessOpen = coreBars[0].o;
       const sessClose = coreBars[coreBars.length - 1].c;
@@ -298,7 +369,6 @@
       if (sessOpen <= 0 || sessRangeAbs <= 0) return null;
       const sessRangePct = (sessRangeAbs / sessOpen) * 100;
 
-      // Session Efficiency Ratio (sampled every 15 bars to avoid M1 noise distortion)
       let stepSum = 0;
       const step = Math.max(1, Math.floor(coreBars.length / 24));
       for (let i = step; i < coreBars.length; i += step) {
@@ -306,7 +376,6 @@
       }
       const sessionER = stepSum > 0 ? Math.min(1, Math.abs(sessClose - sessOpen) / stepSum) : 0;
 
-      // Max Non-Retracement Excursion
       let upStart = coreBars[0].l, upPeak = coreBars[0].h, maxUp = 0;
       let dnStart = coreBars[0].h, dnTrough = coreBars[0].l, maxDn = 0;
       for (let i = 0; i < coreBars.length; i++) {
@@ -365,13 +434,10 @@
 
       let currentDay = null, coreBars = [], bufBars = [], totalRows = 0, latestPrice = 0, isFirstRow = true;
       let dayO = 0, dayH = -Infinity, dayL = Infinity, dayC = 0;
-      const dailyResults = [];
-      const fullDays = [];
+      const dailyResults = [], fullDays = [];
 
       const flushDay = (dStr) => {
-        if (dayO > 0 && dayH > -Infinity) {
-          fullDays.push({ date: dStr, o: dayO, h: dayH, l: dayL, c: dayC });
-        }
+        if (dayO > 0 && dayH > -Infinity) fullDays.push({ date: dStr, o: dayO, h: dayH, l: dayL, c: dayC });
         const res = analyzeDay(dStr, coreBars, bufBars, retraceRatio);
         if (res) dailyResults.push(res);
       };
@@ -427,44 +493,39 @@
           statusBadge.className = 'text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300';
 
           renderWaveDashboard(dailyResults, splitDate, latestPrice, startTime, endTime, carryTime);
-          renderMonthlySeasonality(fullDays, latestPrice);
+          renderMonthlySeasonality(fullDays);
+          syncPipToPct();
           runMartingaleSim();
         }
       });
     }
 
     // ==================== MONTHLY SEASONALITY & ER DUAL CHART ====================
-    function renderMonthlySeasonality(fullDays, latestPrice) {
-      // Group full-day OHLC by YYYY-MM
+    function renderMonthlySeasonality(fullDays) {
       const ymMap = {};
       for (let i = 0; i < fullDays.length; i++) {
-        const d = fullDays[i];
-        const ym = d.date.substring(0, 7); // "YYYY-MM"
+        const d = fullDays[i], ym = d.date.substring(0, 7);
         if (!ymMap[ym]) ymMap[ym] = [];
         ymMap[ym].push(d);
       }
 
-      // Compute Monthly Range % and Daily-based Monthly ER for each YYYY-MM
       const monthBuckets = Array.from({ length: 12 }, () => ({ ranges: [], ers: [] }));
       let totalMonths = 0;
 
       Object.keys(ymMap).sort().forEach(ym => {
         const days = ymMap[ym];
-        if (days.length < 5) return; // Skip incomplete stub months
+        if (days.length < 5) return;
         totalMonths++;
         const mIdx = parseInt(ym.substring(5, 7), 10) - 1;
-        let mHigh = -Infinity, mLow = Infinity;
-        let sumDailyMove = 0;
+        let mHigh = -Infinity, mLow = Infinity, sumDailyMove = 0;
         for (let i = 0; i < days.length; i++) {
           if (days[i].h > mHigh) mHigh = days[i].h;
           if (days[i].l < mLow) mLow = days[i].l;
           if (i > 0) sumDailyMove += Math.abs(days[i].c - days[i - 1].c);
         }
-        const mOpen = days[0].o;
-        const mClose = days[days.length - 1].c;
+        const mOpen = days[0].o, mClose = days[days.length - 1].c;
         const rangePct = mOpen > 0 ? ((mHigh - mLow) / mOpen) * 100 : 0;
         const er = sumDailyMove > 0 ? Math.min(1, Math.abs(mClose - mOpen) / sumDailyMove) : 0;
-
         if (mIdx >= 0 && mIdx < 12) {
           monthBuckets[mIdx].ranges.push(rangePct);
           monthBuckets[mIdx].ers.push(er);
@@ -479,7 +540,6 @@
       const p95 = monthBuckets.map(b => percentile(b.ranges, 0.95));
       const medER = monthBuckets.map(b => percentile(b.ers, 0.50));
 
-      // Top Chart: Monthly Range % (P50 / P85 / P95)
       Plotly.newPlot('monthly-vol-chart', [
         { x: labels, y: p50, name: 'Median (P50) 月度波幅中位數', type: 'bar', marker: { color: '#2563eb' }, text: p50.map(v => v ? v.toFixed(1)+'%' : ''), textposition: 'outside', textfont: { size: 9, color: '#93c5fd' } },
         { x: labels, y: p85, name: '85th Pct (Normal Wave Cap)', type: 'bar', marker: { color: '#f59e0b' }, text: p85.map(v => v ? v.toFixed(1)+'%' : ''), textposition: 'outside', textfont: { size: 9, color: '#fcd34d' } },
@@ -488,11 +548,9 @@
         barmode: 'group', paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
         font: { color: '#cbd5e1', size: 11 }, margin: { t: 30, r: 15, b: 35, l: 45 },
         yaxis: { title: 'Monthly High-Low Range (%)', gridcolor: '#1e293b' },
-        xaxis: { gridcolor: '#1e293b' },
-        legend: { orientation: 'h', y: 1.15 }
+        xaxis: { gridcolor: '#1e293b' }, legend: { orientation: 'h', y: 1.15 }
       }, { responsive: true });
 
-      // Bottom Chart: Monthly Median Efficiency Ratio (ER) with 0.25 & 0.40 Zone Lines
       Plotly.newPlot('monthly-er-chart', [
         {
           x: labels, y: medER, name: 'Median Efficiency Ratio (ER) 效率比率中位數',
@@ -596,7 +654,7 @@
       }, { responsive: true });
     }
 
-    // ==================== STEP 2: MARTINGALE SIMULATOR ENGINE ====================
+    // ==================== STEP 2: WEIGHTED AVERAGE VWAP TP MARTINGALE ENGINE ====================
     function simulateSubset(days, cfg) {
       let balance = cfg.initBalance, peakEquity = cfg.initBalance, maxDDPct = 0;
       let grossProfit = 0, grossLoss = 0, totalBaskets = 0, winBaskets = 0;
@@ -608,27 +666,27 @@
         for (let k = 0; k < cfg.maxLayers; k++) {
           stepDists.push((cfg.stepPct * Math.pow(cfg.stepMult, k) / 100) * openPrice);
         }
-        const tpDist = (cfg.tpPct / 100) * openPrice;
+        const tpDistFromVWAP = (cfg.tpPct / 100) * openPrice;
         const slBufDist = (cfg.slBufPct / 100) * openPrice;
 
-        let dir = 0, layers = 0, totalLots = 0, avgPrice = 0, nextEntryPrice = 0, hardSL = 0, anchorPrice = openPrice;
+        let dir = 0, layers = 0, totalLots = 0, vwapPrice = 0, nextEntryPrice = 0, hardSL = 0, anchorPrice = openPrice;
 
         const closeBasket = (exitPrice) => {
-          const rawPnL = (dir === 1 ? (exitPrice - avgPrice) : (avgPrice - exitPrice)) * totalLots * cfg.contractSize;
-          const friction = totalLots * cfg.spread * cfg.contractSize;
+          const rawPnL = (dir === 1 ? (exitPrice - vwapPrice) : (vwapPrice - exitPrice)) * totalLots * cfg.contractSize;
+          const friction = totalLots * cfg.spreadPrice * cfg.contractSize;
           const netPnL = rawPnL - friction;
           balance += netPnL;
           totalBaskets++;
           if (netPnL > 0) { winBaskets++; grossProfit += netPnL; }
           else { grossLoss += Math.abs(netPnL); }
-          dir = 0; layers = 0; totalLots = 0; avgPrice = 0;
+          dir = 0; layers = 0; totalLots = 0; vwapPrice = 0;
         };
 
         for (let i = 0; i < bars.length; i++) {
           const { h, l, c } = bars[i], isCore = i < day.coreCount;
           if (dir !== 0) {
             const worstPrice = dir === 1 ? l : h;
-            const floating = (dir === 1 ? (worstPrice - avgPrice) : (avgPrice - worstPrice)) * totalLots * cfg.contractSize;
+            const floating = (dir === 1 ? (worstPrice - vwapPrice) : (vwapPrice - worstPrice)) * totalLots * cfg.contractSize;
             const curEq = balance + floating;
             if (curEq > peakEquity) peakEquity = curEq;
             const dd = peakEquity > 0 ? ((peakEquity - curEq) / peakEquity) * 100 : 0;
@@ -637,13 +695,13 @@
 
           if (dir === 0 && isCore) {
             if (h >= anchorPrice + stepDists[0]) {
-              dir = -1; layers = 1; totalLots = cfg.baseLot; avgPrice = anchorPrice + stepDists[0];
-              nextEntryPrice = avgPrice + (stepDists[1] || 0);
-              hardSL = avgPrice + stepDists.slice(1).reduce((a, b) => a + b, 0) + slBufDist;
+              dir = -1; layers = 1; totalLots = cfg.baseLot; vwapPrice = anchorPrice + stepDists[0];
+              nextEntryPrice = vwapPrice + (stepDists[1] || 0);
+              hardSL = vwapPrice + stepDists.slice(1).reduce((a, b) => a + b, 0) + slBufDist;
             } else if (l <= anchorPrice - stepDists[0]) {
-              dir = 1; layers = 1; totalLots = cfg.baseLot; avgPrice = anchorPrice - stepDists[0];
-              nextEntryPrice = avgPrice - (stepDists[1] || 0);
-              hardSL = avgPrice - stepDists.slice(1).reduce((a, b) => a + b, 0) - slBufDist;
+              dir = 1; layers = 1; totalLots = cfg.baseLot; vwapPrice = anchorPrice - stepDists[0];
+              nextEntryPrice = vwapPrice - (stepDists[1] || 0);
+              hardSL = vwapPrice - stepDists.slice(1).reduce((a, b) => a + b, 0) - slBufDist;
             }
           } else if (dir !== 0) {
             if ((dir === 1 && l <= hardSL) || (dir === -1 && h >= hardSL)) {
@@ -651,13 +709,15 @@
             }
             while (isCore && layers < cfg.maxLayers && ((dir === 1 && l <= nextEntryPrice) || (dir === -1 && h >= nextEntryPrice))) {
               const addLot = cfg.baseLot * Math.pow(cfg.mult, layers);
-              avgPrice = (avgPrice * totalLots + nextEntryPrice * addLot) / (totalLots + addLot);
+              // Volume-Weighted Average Price (加權平均價)
+              vwapPrice = (vwapPrice * totalLots + nextEntryPrice * addLot) / (totalLots + addLot);
               totalLots += addLot; layers++;
               if (layers < cfg.maxLayers) {
                 nextEntryPrice = dir === 1 ? (nextEntryPrice - stepDists[layers]) : (nextEntryPrice + stepDists[layers]);
               }
             }
-            const tpPrice = dir === 1 ? (avgPrice + tpDist) : (avgPrice - tpDist);
+            // TP is measured from Volume-Weighted Average Price (加權平均價)
+            const tpPrice = dir === 1 ? (vwapPrice + tpDistFromVWAP) : (vwapPrice - tpDistFromVWAP);
             if ((dir === 1 && h >= tpPrice) || (dir === -1 && l <= tpPrice)) {
               closeBasket(tpPrice); anchorPrice = tpPrice;
             }
@@ -686,51 +746,68 @@
 
     function runMartingaleSim() {
       if (!window.cachedDays.length) { alert('請先喺 Step 1 上載並載入 CSV 數據！'); return; }
+      syncPipToPct();
+
+      const p = getConvertedParams();
       const cfg = {
         initBalance: parseFloat(document.getElementById('sim-balance').value),
         baseLot: parseFloat(document.getElementById('sim-lot').value),
         contractSize: parseFloat(document.getElementById('sim-contract').value),
-        spread: parseFloat(document.getElementById('sim-spread').value),
+        spreadPrice: p.spreadPrice,
         mult: parseFloat(document.getElementById('sim-mult').value),
         maxLayers: parseInt(document.getElementById('sim-layers').value),
-        stepPct: parseFloat(document.getElementById('sim-step').value),
+        stepPct: p.stepPct,
         stepMult: parseFloat(document.getElementById('sim-step-mult').value),
-        tpPct: parseFloat(document.getElementById('sim-tp').value),
-        slBufPct: parseFloat(document.getElementById('sim-sl-buf').value)
+        tpPct: p.tpPct,
+        slBufPct: p.slBufPct
       };
 
       const { splitDate, latestPrice, is: sIS, oos: sOOS } = window.cachedStats;
       const resIS = simulateSubset(window.cachedDays.filter(d => d.date <= splitDate), cfg);
       const resOOS = simulateSubset(window.cachedDays.filter(d => d.date > splitDate), cfg);
 
-      let gridHTML = '', cumLots = 0, cumDistPct = 0;
+      // Build Grid Structure & Volume-Weighted Average Price (VWAP) Preview Table
+      let gridHTML = '';
+      let cumLots = 0;
+      let weightedOffsetSum = 0; // Weighted sum of offset % from Layer 1 entry (negative for long add-ons)
+      let curOffsetFromL1 = 0;
+
       for (let k = 0; k < cfg.maxLayers; k++) {
         const lot = cfg.baseLot * Math.pow(cfg.mult, k);
-        const sPct = k === 0 ? 0 : cfg.stepPct * Math.pow(cfg.stepMult, k);
-        cumLots += lot; cumDistPct += sPct;
+        const sPips = k === 0 ? 0 : p.stepPips * Math.pow(cfg.stepMult, k - 1);
+        const sPct = ((sPips * p.pipSize) / latestPrice) * 100;
+        if (k > 0) curOffsetFromL1 -= sPct;
+
+        weightedOffsetSum += curOffsetFromL1 * lot;
+        cumLots += lot;
+        const vwapOffsetPct = weightedOffsetSum / cumLots; // Negative % below L1 entry
+        // Rebound distance from current deepest price (curOffsetFromL1) up to (vwapOffsetPct + tpPct)
+        const reboundNeededPct = (vwapOffsetPct + cfg.tpPct) - curOffsetFromL1;
+
         gridHTML += `
           <tr class="hover:bg-slate-800/50">
             <td class="py-1.5 px-2 text-slate-300">Layer ${k + 1}</td>
             <td class="py-1.5 px-2 text-white">${lot.toFixed(2)}</td>
             <td class="py-1.5 px-2 text-amber-300">${cumLots.toFixed(2)}</td>
-            <td class="py-1.5 px-2 text-slate-300">${k === 0 ? '首注 Entry' : sPct.toFixed(3) + '%'}</td>
-            <td class="py-1.5 px-2 text-blue-400">${cumDistPct.toFixed(3)}%</td>
-            <td class="py-1.5 px-2 text-blue-300">${formatPriceDiff(cumDistPct, latestPrice)}</td>
+            <td class="py-1.5 px-2 text-slate-300">${k === 0 ? '首注 Entry' : `${sPips.toFixed(0)} pips (${sPct.toFixed(3)}%)`}</td>
+            <td class="py-1.5 px-2 text-blue-400">${vwapOffsetPct.toFixed(3)}%</td>
+            <td class="py-1.5 px-2 text-emerald-300">${reboundNeededPct.toFixed(3)}%</td>
           </tr>`;
       }
-      const totalCoveragePct = cumDistPct + cfg.slBufPct;
+
+      const maxGridDropPct = Math.abs(curOffsetFromL1);
+      const totalCoveragePct = maxGridDropPct + cfg.slBufPct;
       gridHTML += `
         <tr class="bg-rose-950/30 font-semibold">
           <td class="py-1.5 px-2 text-rose-400">Hard SL 硬止損</td>
           <td class="py-1.5 px-2">-</td>
           <td class="py-1.5 px-2 text-rose-300">${cumLots.toFixed(2)}</td>
-          <td class="py-1.5 px-2 text-rose-300">+${cfg.slBufPct.toFixed(3)}% Buffer</td>
-          <td class="py-1.5 px-2 text-rose-400">${totalCoveragePct.toFixed(3)}%</td>
-          <td class="py-1.5 px-2 text-rose-300">${formatPriceDiff(totalCoveragePct, latestPrice)}</td>
+          <td class="py-1.5 px-2 text-rose-300">+${p.slPips.toFixed(0)} pips (${cfg.slBufPct.toFixed(3)}%)</td>
+          <td class="py-1.5 px-2 text-rose-400">-${maxGridDropPct.toFixed(3)}%</td>
+          <td class="py-1.5 px-2 text-rose-300">總覆蓋 ${totalCoveragePct.toFixed(3)}%</td>
         </tr>`;
       document.getElementById('grid-tbody').innerHTML = gridHTML;
 
-      // Renamed to Coverage% (Volatility Coverage Ratio = Grid Coverage / P99 Max Non-Retracement)
       const covIS = sIS.mnrP99 > 0 ? (totalCoveragePct / sIS.mnrP99) * 100 : 0;
       const covOOS = sOOS.mnrP99 > 0 ? (totalCoveragePct / sOOS.mnrP99) * 100 : 0;
 
@@ -791,6 +868,9 @@
         legend: { orientation: 'h', y: 1.15 }
       }, { responsive: true });
     }
+
+    // Initialize live Pip -> % labels on load
+    syncPipToPct();
   </script>
 </body>
 </html>
